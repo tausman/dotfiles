@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 {
   system.stateVersion = 5;
@@ -61,7 +61,20 @@
   # color #121212. assets/black.png is a 1x1 PNG of that color — regenerate it if the
   # theme's background changes.
   system.activationScripts.postActivation.text = ''
-    /usr/bin/osascript -e 'tell application "System Events" to tell every desktop to set picture to "${./assets/black.png}"'
+    # Activation runs as root, but System Events must run as the logged-in user in
+    # their GUI bootstrap session. asuser supplies the session; sudo supplies the
+    # user credentials. Skip at the login window or when another user is active.
+    wallpaperUser=${pkgs.lib.escapeShellArg config.system.primaryUser}
+    if [ "$(/usr/bin/stat -f '%Su' /dev/console)" = "$wallpaperUser" ]; then
+      wallpaperUid=$(/usr/bin/id -u "$wallpaperUser")
+      if ! /bin/launchctl asuser "$wallpaperUid" \
+        /usr/bin/sudo -H -u "$wallpaperUser" \
+        /usr/bin/osascript -e 'tell application "System Events" to tell every desktop to set picture to "${./assets/black.png}"'; then
+        echo "warning: could not set desktop wallpaper; continuing activation" >&2
+      fi
+    else
+      echo "Skipping desktop wallpaper: $wallpaperUser is not the active console user."
+    fi
 
     # Login screen / account avatar: same solid-black asset as the wallpaper above.
     # The login window renders the account's JPEGPhoto attribute (raw image bytes in
