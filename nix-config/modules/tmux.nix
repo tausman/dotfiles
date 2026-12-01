@@ -15,9 +15,17 @@
     enable = true;
 
     plugins = with pkgs.tmuxPlugins; [
-      vim-tmux-navigator
       # Per-plugin extraConfig is emitted BEFORE the plugin's run-shell, so these
-      # options are set before resurrect/continuum load and read them.
+      # options are set before each plugin loads and reads them.
+      {
+        plugin = vim-tmux-navigator;
+        # When @prefix_alt is active (outer nested-tmux mode via M-A, grey status bar),
+        # forward C-h/j/k/l/\ straight through to the inner tmux instead of switching
+        # outer panes. Otherwise keep the default vim/fzf process check.
+        extraConfig = ''
+          set -g @vim_navigator_check "[ -n '#{@prefix_alt}' ] || ps -o state= -o comm= -t '#{pane_tty}' | grep -iqE '^[^TXZ ]+ +@vim_navigator_pattern$'"
+        '';
+      }
       {
         plugin = resurrect;
         extraConfig = ''
