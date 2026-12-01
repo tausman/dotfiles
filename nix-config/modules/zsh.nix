@@ -33,7 +33,22 @@ in
       fi
     '' + dogbrewInit;
 
-    envExtra = ''
+    # On standalone Linux (Ubuntu + Determinate Nix), the installer hooks nix-daemon.sh
+    # into /etc/zshrc and /etc/profile.d, not /etc/zshenv — so non-login, non-interactive
+    # zsh shells (e.g. `ssh host 'cmd'`, wmux) miss Nix. Sourcing nix-daemon.sh here sets
+    # PATH, NIX_PROFILES, NIX_SSL_CERT_FILE, XDG_DATA_DIRS, and handles XDG profile paths.
+    # Omitted on macOS (nix-darwin's /etc/zshenv handles this) and a no-op on NixOS
+    # (/etc/zshenv already sets NIX_PROFILES). Runs before dotfiles.zshenv so Cargo, Volta,
+    # and Dogbrew keep PATH precedence over Nix.
+    envExtra = lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+      if [ -z "''${NIX_PROFILES:-}" ]; then
+        if [ -e /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]; then
+          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+        elif [ -e "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then
+          . "$HOME/.nix-profile/etc/profile.d/nix.sh"
+        fi
+      fi
+    '' + ''
       source ~/.config/zsh/dotfiles.zshenv
     '';
 
