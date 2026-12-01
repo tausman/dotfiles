@@ -23,7 +23,6 @@
   outputs = { self, nixpkgs, home-manager, nix-darwin, nixgl, ... }:
   let
     forAllSystems = nixpkgs.lib.genAttrs [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
-    dogbrewPackages = import ./dogbrew-packages.nix;
 
     # Build a home-manager configuration for a given system + host entry module. Each
     # host file (./hosts/*.nix) sets its identity and imports a profile of shared
@@ -45,6 +44,10 @@
     # Dogbrew itself must already exist at /opt/dogbrew/bin/dogbrew.
     packages = forAllSystems (system: let
       pkgs = nixpkgs.legacyPackages.${system};
+      dogbrewPackages = import ./dogbrew-packages.nix {
+        inherit (pkgs) lib;
+        isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
+      };
     in {
       dogbrew = pkgs.writeShellApplication {
         name = "dogbrew-sync";

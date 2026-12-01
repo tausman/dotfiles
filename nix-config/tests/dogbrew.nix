@@ -4,7 +4,18 @@ let
   system = flake.darwinConfigurations.default.config;
   homes = map (name: flake.homeConfigurations.${name}.config)
     [ "default" "ubuntu-aarch64" "ubuntu-x86_64" ];
-  packages = import ../dogbrew-packages.nix;
+  packages = import ../dogbrew-packages.nix {
+    inherit lib;
+    isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
+  };
+  darwinPackages = import ../dogbrew-packages.nix {
+    inherit lib;
+    isDarwin = true;
+  };
+  linuxPackages = import ../dogbrew-packages.nix {
+    inherit lib;
+    isDarwin = false;
+  };
   runner = flake.packages.${pkgs.stdenv.hostPlatform.system}.dogbrew;
   app = flake.apps.${pkgs.stdenv.hostPlatform.system}.dogbrew;
   brewNames = map (entry: lib.removePrefix "datadog/tap/" entry.name)
@@ -13,11 +24,14 @@ let
   tests = {
     standaloneApp = app.type == "app" && app.program == lib.getExe runner;
     validPackageNames = builtins.all
-      (name: builtins.match "[a-zA-Z0-9][a-zA-Z0-9._+-]*" name != null) packages;
-    workspacesRenamed = builtins.elem "workspaces" packages
+      (name: builtins.match "[a-zA-Z0-9][a-zA-Z0-9._+-]*" name != null)
+      (darwinPackages ++ linuxPackages);
+    workspacesRenamed = builtins.elem "workspaces" darwinPackages
+      && !(builtins.elem "workspaces" linuxPackages)
       && !(builtins.elem "datadog-workspaces" brewNames);
-    noDuplicateManagers = lib.intersectLists packages brewNames == [];
-    goplsOnDogbrew = builtins.elem "dd-gopls" packages
+    noDuplicateManagers = lib.intersectLists darwinPackages brewNames == [];
+    goplsOnDogbrew = builtins.elem "dd-gopls" darwinPackages
+      && builtins.elem "dd-gopls" linuxPackages
       && !(builtins.elem "dd-gopls" brewNames);
     blockedReleaseStillOnBrew = builtins.elem "latest-datacenter-config" brewNames;
     nonDestructiveCleanup = system.homebrew.onActivation.cleanup == "none";
