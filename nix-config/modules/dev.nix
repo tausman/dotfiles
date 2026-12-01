@@ -9,11 +9,13 @@
     clippy
     rustfmt
     rust-analyzer
-    # C/C++ builds, including native nvim plugins (e.g. telescope-fzf-native).
+    # C/C++ build tools, including native nvim plugins (e.g. telescope-fzf-native).
+    # Nix compiler wrappers (gcc/clang) are intentionally NOT installed here: they strip
+    # /usr/include and /usr/lib, breaking native builds against OS headers on Ubuntu/macOS
+    # (e.g. dogweb's Python C extensions). NixOS (which has no /usr/bin/gcc) adds them in
+    # hosts/nixos-personal.nix instead.
     gnumake
     cmake
-    (lib.hiPrio gcc) # both compiler wrappers export cc/c++; resolve that collision
-    clang
     # go → gopls for mason.nvim. (nodejs — used by the JS/TS-based LSP servers — lives in
     # modules/nodejs.nix.)
     go

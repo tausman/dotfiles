@@ -132,9 +132,12 @@ Home Manager/NixOS target once after this layout change, then restart i3.
 
 ### C/C++ build tools
 
-The shared Home Manager `modules/dev.nix` installs GNU Make (`make`), CMake, GCC
-(`gcc`/`g++`), and Clang (`clang`/`clang++`) on NixOS, Ubuntu, and macOS. There are no
-separate NixOS system-package declarations for them.
+The shared Home Manager `modules/dev.nix` installs GNU Make (`make`) and CMake on NixOS,
+Ubuntu, and macOS. GCC (`gcc`/`g++`) and Clang (`clang`/`clang++`) are installed only on
+NixOS (`hosts/nixos-personal.nix`): Nix's hermetic compiler wrappers strip `/usr/include`
+and `/usr/lib`, so installing them on Ubuntu or macOS shadows the OS compiler and breaks
+native builds against system headers. There are no separate NixOS system-package
+declarations for them.
 
 Both compiler wrappers provide `cc`/`c++` with the same default package priority,
 which conflicts when Home Manager builds the user profile. A single `lib.hiPrio gcc`

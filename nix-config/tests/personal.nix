@@ -102,14 +102,20 @@ let
       && lib.all (userHome:
         builtins.length (builtins.filter (package: lib.getName package == name) userHome.home.packages) == 1
       ) allHomes
-    ) [ "gnumake" "cmake" "gcc-wrapper" "clang-wrapper" ];
-    gccDefault = lib.all (userHome:
+    ) [ "gnumake" "cmake" ];
+    nixosCompilers = lib.all (name:
+      !(builtins.elem name systemPackages)
+      && builtins.length (builtins.filter (package: lib.getName package == name) home.home.packages) == 1
+      && lib.all (entry:
+        !(builtins.elem name (map lib.getName entry.config.home.packages))
+      ) (builtins.attrValues flake.homeConfigurations)
+    ) [ "gcc-wrapper" "clang-wrapper" ];
+    gccDefault =
       let
-        gcc = lib.findFirst (package: lib.getName package == "gcc-wrapper") null userHome.home.packages;
-        clang = lib.findFirst (package: lib.getName package == "clang-wrapper") null userHome.home.packages;
+        gcc = lib.findFirst (package: lib.getName package == "gcc-wrapper") null home.home.packages;
+        clang = lib.findFirst (package: lib.getName package == "clang-wrapper") null home.home.packages;
       in gcc != null && clang != null
-        && (gcc.meta.priority or 5) < (clang.meta.priority or 5)
-    ) allHomes;
+        && (gcc.meta.priority or 5) < (clang.meta.priority or 5);
     kmonadBuiltInOnly = system.services.kmonad.enable
       && builtins.attrNames system.services.kmonad.keyboards == [ "builtin" ]
       && keyboard.device == "/dev/input/by-path/platform-i8042-serio-0-event-kbd";
