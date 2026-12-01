@@ -57,7 +57,7 @@ ensure_nix() {
         return 0
     fi
     echo "Nix not found — installing (Determinate Systems installer)..."
-    curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
+    curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install --no-confirm
     load_nix || {
         echo "ERROR: nix installed but not on PATH. Open a NEW shell and re-run this script." >&2
         exit 1
@@ -326,7 +326,13 @@ setup_repos() {
         git for-each-ref --format='delete %(refname)' refs/remotes/origin/ | git update-ref --stdin 2>/dev/null || true
         git config --unset-all remote.origin.fetch 2>/dev/null || true
         git config --add remote.origin.fetch "+refs/heads/${default_branch}:refs/remotes/origin/${default_branch}"
-        git config --add remote.origin.fetch '+refs/heads/tausman*:refs/remotes/origin/tausman*'
+        git config --add remote.origin.fetch '+refs/heads/tausman/*:refs/remotes/origin/tausman/*'
+        # web-ui has thousands of CI/deploy tags; disable tag fetching BEFORE the first
+        # fetch so they aren't pulled down here.
+        if [ "$repo" = "$HOME/dd/web-ui" ]; then
+            git config remote.origin.tagOpt --no-tags
+            git config remote.origin.prune true
+        fi
         git fetch origin
 
         [ -d .jj ] || jj git init --colocate
@@ -410,6 +416,9 @@ setup_web_ui() {
     # Drop volta's yarn shims so yarn-switch's yarn wins on PATH.
     rm -f "$HOME/.volta/bin/yarn" "$HOME/.volta/bin/yarnpkg"
 
+    # Pre-trust the checkout so `yarn install` doesn't prompt interactively.
+    yarn switch trust --set true "$(pwd -P)"
+
     # Large monorepo install; retry to ride out flaky registry fetches.
     local attempt ok=0
     for attempt in 1 2 3; do
@@ -424,8 +433,11 @@ setup_web_ui() {
 
     git config remote.origin.tagOpt --no-tags
     git config remote.origin.prune true
+    git config --local dd.web-ui.branchPrefix tausman
 
-    bash doctor
+    # Advisory health check: don't let remaining blockers (e.g. interactive GitLab auth
+    # or skipped shared fetch rules) abort setup_dogweb under `set -e`.
+    bash doctor || echo "WARNING: web-ui doctor reported blockers (see above); continuing..."
     echo "web-ui setup complete."
 }
 
@@ -433,12 +445,12 @@ setup_dogweb() {
     echo "Setting up dogweb..."
     cd "$HOME/dd/dogweb"
 
+    local compose_file="$HOME/dd/dd-source/domains/devex/workspaces/apps/shell-image/etc/container-config/compose.yaml"
+
     # Bring up dogweb's local service dependencies before update_deps wires them together.
     # `dd-compose` is an interactive alias, so point docker-compose directly at the workspace
     # compose file shipped in dd-source.
-    docker-compose -f \
-        "$HOME/dd/dd-source/domains/devex/workspaces/apps/shell-image/etc/container-config/compose.yaml" \
-        up -d --wait
+    docker-compose -f "$compose_file" up -d --wait
 
     # update_deps is provided by dogweb's direnv env, not the base PATH — run it through
     # `direnv exec` so it resolves non-interactively (falls back to a bare call otherwise).
@@ -446,13 +458,22 @@ setup_dogweb() {
     # dogweb clone, and you're explicitly setting it up here). ~/dd is a symlink into
     # ~/go/src, and direnv keys approval by path — so allow AND exec must use the SAME
     # physical path, or the .envrc stays "blocked".
+    local rc=0
     if command -v direnv >/dev/null 2>&1; then
         local dogweb; dogweb="$(cd "$HOME/dd/dogweb" && pwd -P)"
         direnv allow "$dogweb"
-        direnv exec "$dogweb" update_deps
+        direnv exec "$dogweb" update_deps || rc=$?
     else
-        update_deps
+        update_deps || rc=$?
     fi
+
+    # Tear down the workspace containers so ~28-29 services aren't left running idle.
+    # update_deps also copies dogweb's compose.yaml to ~/dd/compose.yaml and runs `up -d`
+    # under the same project name (`dd`), so --remove-orphans catches every container.
+    echo "Tearing down dogweb containers..."
+    docker-compose -f "$compose_file" down --remove-orphans || true
+
+    [ "$rc" -eq 0 ] || return "$rc"
     echo "dogweb setup complete."
 }
 

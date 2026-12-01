@@ -27,7 +27,7 @@ in
 
     # macOS path_helper runs after .zshenv, so restore package-manager ordering in
     # login shells. Dogbrew also exists on Linux workspaces; its hook is guarded.
-    profileExtra = lib.optionalString pkgs.stdenv.isDarwin ''
+    profileExtra = lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
       if [[ -x /opt/homebrew/bin/brew ]]; then
         eval "$(/opt/homebrew/bin/brew shellenv zsh)"
       fi
@@ -49,6 +49,11 @@ in
         fi
       fi
     '' + ''
+      # Keep the canonical Volta exports directly in ~/.zshenv so tools that regex-scan
+      # ~/.zshenv without following `source` (e.g. web-ui's `bash doctor`) see them.
+      export VOLTA_HOME="$HOME/.volta"
+      export PATH="$VOLTA_HOME/bin:$PATH"
+
       source ~/.config/zsh/dotfiles.zshenv
     '';
 

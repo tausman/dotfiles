@@ -509,7 +509,7 @@ setup_repos() {
         # multi-valued, so a plain `git config` set would fail on later runs).
         git config --unset-all remote.origin.fetch 2>/dev/null || true
         git config --add remote.origin.fetch "+refs/heads/${default_branch}:refs/remotes/origin/${default_branch}"
-        git config --add remote.origin.fetch '+refs/heads/tausman*:refs/remotes/origin/tausman*'
+        git config --add remote.origin.fetch '+refs/heads/tausman/*:refs/remotes/origin/tausman/*'
 
         # Fetch configured refs
         git fetch origin

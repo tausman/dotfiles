@@ -21,7 +21,7 @@ gslim() {
     git for-each-ref --format='delete %(refname)' refs/remotes/origin/ | git update-ref --stdin 2>/dev/null || true
     git config --unset-all remote.origin.fetch 2>/dev/null || true
     git config --add remote.origin.fetch "+refs/heads/${default_branch}:refs/remotes/origin/${default_branch}"
-    git config --add remote.origin.fetch '+refs/heads/tausman*:refs/remotes/origin/tausman*'
+    git config --add remote.origin.fetch '+refs/heads/tausman/*:refs/remotes/origin/tausman/*'
     git fetch origin
     git remote set-head origin "$default_branch"
 

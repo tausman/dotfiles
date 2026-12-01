@@ -31,7 +31,7 @@ The flake maps each target name to a host file: `default` → `hosts/mac.nix`,
 `ubuntu-{aarch64,x86_64}` → `hosts/linux.nix`, `ubuntu-{aarch64,x86_64}-desktop` →
 `hosts/linux-desktop.nix`. Role differences (GUI vs headless) are
 expressed by *which profile a host imports* — no `if` branches. The one genuine platform
-gate is Homebrew's shellenv, guarded on `pkgs.stdenv.isDarwin` inside `modules/zsh.nix`
+gate is Homebrew's shellenv, guarded on `pkgs.stdenv.hostPlatform.isDarwin` inside `modules/zsh.nix`
 (empty on Linux).
 
 On the **headless Ubuntu VM** it's home-manager only (no nix-darwin) and is bootstrapped

@@ -92,8 +92,7 @@
       "source": {
         "source": "git",
         "url": "git@github.com:tausman/claude-plugins.git"
-      },
-      "autoUpdate": true
+      }
     },
     "trajectory": {
       "source": {
