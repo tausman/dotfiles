@@ -59,6 +59,35 @@ local function get_repo_name()
     return nil
 end
 
+-- Use web-ui's native TypeScript SDK instead of starting the legacy vtsls SDK.
+-- Route by buffer root so this also works from subdirectories and other worktrees.
+local tsgo_sdk = ".yarn/sdks/typescript-go/lib/tsgo"
+local function has_web_ui_tsgo(root)
+    local wrapper = vim.fs.joinpath(root, "packages/apps/tools/toolkit/tsserver/tsgo/tsgo-wrapper.js")
+    return vim.fn.filereadable(wrapper) == 1 and vim.fn.executable(vim.fs.joinpath(root, tsgo_sdk)) == 1
+end
+
+local default_ts_root = vim.lsp.config.vtsls.root_dir
+local function ts_root(use_tsgo)
+    return function(bufnr, on_dir)
+        default_ts_root(bufnr, function(root)
+            if has_web_ui_tsgo(root) == use_tsgo then
+                on_dir(root)
+            end
+        end)
+    end
+end
+
+vim.lsp.config("vtsls", { root_dir = ts_root(false) })
+vim.lsp.config("tsgo", {
+    root_dir = ts_root(true),
+    cmd = function(dispatchers, config)
+        local root = config.root_dir
+        return vim.lsp.rpc.start({ vim.fs.joinpath(root, tsgo_sdk), "--lsp", "--stdio" }, dispatchers, { cwd = root })
+    end,
+})
+vim.lsp.enable("tsgo")
+
 -- DataDog web-ui configuration
 if get_repo_name() == "web-ui" then
     vim.lsp.config("eslint", {
@@ -78,28 +107,30 @@ if get_repo_name() == "web-ui" then
         },
     })
 
-    vim.lsp.config("vtsls", {
-        settings = {
-            vtsls = { autoUseWorkspaceTsdk = true },
-            typescript = {
-                -- We use Yarn PnP, so we need to specially configure the tsdk location.
-                -- Assuming you are editing a file in javascript/datadog, vtsls is
-                -- finding tsdk relative to the javascript/tsconfig.json file
-                tsdk = vim.fn.getcwd() .. "/.yarn/sdks/typescript/lib",
-                preferences = {
-                    importModuleSpecifier = "non-relative",
-                    autoImportSpecifierExcludeRegexes = { "^packages" },
-                },
-                tsserver = {
-                    maxTsServerMemory = 32768,
-                    watchOptions = {
-                        excludeDirectories = { "**/node_modules", "**/.yarn", "**/.sarif" },
-                        excludeFiles = { ".pnp.cjs" },
+    vim.lsp.enable("eslint")
+
+    -- Older web-ui checkouts use the JavaScript SDK for Yarn PnP.
+    local root = vim.fs.root(vim.fn.getcwd(), "yarn.lock") or vim.fn.getcwd()
+    if not has_web_ui_tsgo(root) then
+        vim.lsp.config("vtsls", {
+            settings = {
+                vtsls = { autoUseWorkspaceTsdk = true },
+                typescript = {
+                    tsdk = vim.fs.joinpath(root, ".yarn/sdks/typescript/lib"),
+                    preferences = {
+                        importModuleSpecifier = "non-relative",
+                        autoImportSpecifierExcludeRegexes = { "^packages" },
+                    },
+                    tsserver = {
+                        maxTsServerMemory = 32768,
+                        watchOptions = {
+                            excludeDirectories = { "**/node_modules", "**/.yarn", "**/.sarif" },
+                            excludeFiles = { ".pnp.cjs" },
+                        },
                     },
                 },
             },
-        },
-    })
-
-    vim.lsp.enable({ "eslint", "vtsls" })
+        })
+        vim.lsp.enable("vtsls")
+    end
 end
