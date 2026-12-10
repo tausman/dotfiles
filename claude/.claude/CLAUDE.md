@@ -35,6 +35,21 @@
 - Use `jj bookmark` for branch management, `jj git push` to push.
 - Branch/bookmark naming: `tausman/<ticket-short-description>` (e.g., `tausman/cred-2174-pat-support`)
 
+### Worktrees (jj Workspaces)
+- **Location & naming:** Whenever creating a worktree, create it at:
+  `~/worktrees/<repo-name>/<ticket-short-description>`
+  (e.g., `~/worktrees/dd-source/cred-2174-pat-support`; omit the `tausman/` prefix, use lowercase kebab-case, or `<short-description>` if there is no ticket).
+- **Creation command (jj-first):** Create worktrees as colocated jj workspaces rather than raw `git worktree add` or harness-default paths (such as `.claude/worktrees/` via `EnterWorktree`), so jj stays in sync (`git.colocate` is enabled by default):
+  ```bash
+  mkdir -p ~/worktrees/<repo-name>
+  jj workspace add ~/worktrees/<repo-name>/<ticket-short-description> -r 'trunk()'
+  ```
+  Pass `-r` explicitly (`trunk()` or the intended base revision) so new work does not accidentally stack on unrelated commits from the current workspace. Only fall back to `git worktree add` at the same path if `jj` is unavailable.
+- **One worktree per piece of work (supports multiple bookmarks / PR stacks):** Scope a worktree to a single logical piece of work (e.g., a ticket or feature effort), NOT one worktree per bookmark or PR. A single worktree may hold multiple bookmarks — if a piece of work spans a PR stack (e.g., `tausman/cred-2174-part1` -> `tausman/cred-2174-part2` -> `tausman/cred-2174-part3`), keep the entire stack of commits and bookmarks in that one worktree.
+- **Parallel work:** Multiple independent pieces of work in the same repo may be in flight at the same time — give each independent piece of work its own worktree under `~/worktrees/<repo-name>/<other-ticket-short-description>` (each able to hold one bookmark or its own PR stack).
+- **Isolation awareness:** All jj workspaces for a repo share the same commit graph and bookmark store while each has its own working-copy commit (`<workspace-name>@`). Keep `jj edit`, `jj rebase`, and `jj abandon` scoped to the current worktree's commits/bookmarks so other active worktrees are unaffected.
+- **Cleanup:** When done with a worktree, run `jj workspace forget <workspace-name>`, delete the directory under `~/worktrees/<repo-name>/`, and run `git worktree prune` if needed.
+
 ## GitHub CLI (gh)
 - `ddoghq` is where private Datadog repos are moving to. If a `ddoghq` org is present, prefer it over
   `DataDog` — that is most likely where PRs should be opened. Only fall back to `DataDog` when there is
