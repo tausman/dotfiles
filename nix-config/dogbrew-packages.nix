@@ -16,6 +16,7 @@
   "orgstore"
   "rapid"
   "supportdog"
+  "ukvcli"
 ] ++ lib.optionals isDarwin [
   # Homebrew's datadog-workspaces was renamed in Dogbrew.
   # macOS-only: Linux post-install runs `systemctl --user daemon-reload`,
