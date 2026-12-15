@@ -110,6 +110,10 @@
         pkgs = nixpkgs.legacyPackages.${system};
         flake = self;
       };
+      tmux-workspaces = import ./tests/tmux-workspaces.nix {
+        pkgs = nixpkgs.legacyPackages.${system};
+        flake = self;
+      };
     });
 
     darwinConfigurations.default = nix-darwin.lib.darwinSystem {

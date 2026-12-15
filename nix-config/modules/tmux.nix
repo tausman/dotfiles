@@ -1,7 +1,24 @@
 { pkgs, liveLink, ... }:
+let
+  tmuxWorkspaces = pkgs.writeShellApplication {
+    name = "tmux-workspaces";
+    # Keep host `ssh` and `/opt/dogbrew/bin/workspaces` on PATH instead of overriding
+    # ssh with pkgs.openssh (macOS /usr/bin/ssh integrates with keychain & workspace configs).
+    runtimeInputs = with pkgs; [
+      python3
+      fzf
+      tmux
+    ];
+    text = ''
+      export PYTHONPATH="${../../scripts/tmux-workspaces}''${PYTHONPATH:+:$PYTHONPATH}"
+      exec python3 -B -m tmux_workspaces "$@"
+    '';
+  };
+in
 {
   home.packages = with pkgs; [
     tmux
+    tmuxWorkspaces
     (writeScriptBin "tmux-sessionizer" (builtins.readFile ../../scripts/.local/bin/tmux-sessionizer))
     (writeScriptBin "tmux-bootstrap-session" (builtins.readFile ../../scripts/.local/bin/tmux-bootstrap-session))
     (writeScriptBin "tmux-place-pane" (builtins.readFile ../../scripts/.local/bin/tmux-place-pane))
