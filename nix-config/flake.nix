@@ -114,6 +114,10 @@
         pkgs = nixpkgs.legacyPackages.${system};
         flake = self;
       };
+      tmux-prs = import ./tests/tmux-prs.nix {
+        pkgs = nixpkgs.legacyPackages.${system};
+        flake = self;
+      };
     });
 
     darwinConfigurations.default = nix-darwin.lib.darwinSystem {

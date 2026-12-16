@@ -14,11 +14,24 @@ let
       exec python3 -B -m tmux_workspaces "$@"
     '';
   };
+  tmuxPrs = pkgs.writeShellApplication {
+    name = "tmux-prs";
+    runtimeInputs = with pkgs; [
+      python3
+      fzf
+      gh
+    ];
+    text = ''
+      export PYTHONPATH="${../../scripts/tmux-prs}''${PYTHONPATH:+:$PYTHONPATH}"
+      exec python3 -B -m tmux_prs "$@"
+    '';
+  };
 in
 {
   home.packages = with pkgs; [
     tmux
     tmuxWorkspaces
+    tmuxPrs
     (writeScriptBin "tmux-sessionizer" (builtins.readFile ../../scripts/.local/bin/tmux-sessionizer))
     (writeScriptBin "tmux-bootstrap-session" (builtins.readFile ../../scripts/.local/bin/tmux-bootstrap-session))
     (writeScriptBin "tmux-place-pane" (builtins.readFile ../../scripts/.local/bin/tmux-place-pane))
