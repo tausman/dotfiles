@@ -8,7 +8,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 
-from .models import Session
+from .models import Session, Workspace
 
 CACHE_SCHEMA_VERSION = 1
 
@@ -18,6 +18,7 @@ class CachedRemoteState:
     """Snapshot of remote workspace sessions saved from the last live probe."""
 
     sessions: list[Session] = field(default_factory=list)
+    workspaces: list[Workspace] = field(default_factory=list)
     auth_failed: bool = False
     updated_at: float = 0.0
 
@@ -81,8 +82,24 @@ def load_remote_cache(path: str | None = None) -> CachedRemoteState | None:
             )
         )
 
+    raw_workspaces = payload.get("workspaces", [])
+    workspaces: list[Workspace] = []
+    if isinstance(raw_workspaces, list):
+        for item in raw_workspaces:
+            if not isinstance(item, dict):
+                continue
+            wname = item.get("name")
+            if isinstance(wname, str) and wname:
+                workspaces.append(
+                    Workspace(
+                        name=wname,
+                        location=str(item.get("location", "remote")),
+                    )
+                )
+
     return CachedRemoteState(
         sessions=sessions,
+        workspaces=workspaces,
         auth_failed=bool(payload.get("auth_failed", False)),
         updated_at=float(payload.get("updated_at", 0.0)),
     )
@@ -91,6 +108,7 @@ def load_remote_cache(path: str | None = None) -> CachedRemoteState | None:
 def save_remote_cache(
     sessions: list[Session],
     *,
+    workspaces: list[Workspace] | None = None,
     auth_failed: bool = False,
     path: str | None = None,
 ) -> None:
@@ -106,6 +124,10 @@ def save_remote_cache(
         "version": CACHE_SCHEMA_VERSION,
         "updated_at": time.time(),
         "auth_failed": auth_failed,
+        "workspaces": [
+            {"name": ws.name, "location": ws.location}
+            for ws in (workspaces or [])
+        ],
         "sessions": [
             {
                 "source": s.source,

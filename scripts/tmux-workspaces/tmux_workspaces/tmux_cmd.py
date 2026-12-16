@@ -75,6 +75,17 @@ def remote_list_sessions_cmd() -> str:
     )
 
 
+def remote_create_session_cmd(session_name: str) -> str:
+    """Build the remote shell snippet that creates a detached tmux session if missing."""
+    exact_target = _single_quote(f"={session_name}")
+    quoted_name = _single_quote(session_name)
+    return _wrap_posix_sh(
+        f"{REMOTE_TMUX_PREAMBLE}; "
+        f'"$T" has-session -t {exact_target} 2>/dev/null '
+        f'|| "$T" new-session -d -c "$HOME" -s {quoted_name}'
+    )
+
+
 def remote_attach_cmd(session_name: str) -> str:
     """Build the remote shell snippet that attaches to a session with wssh-style auth refresh.
 

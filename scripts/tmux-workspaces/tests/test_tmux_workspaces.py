@@ -144,7 +144,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIsInstance(items[1], models.ActionRow)
         assert isinstance(items[1], models.ActionRow)
         self.assertEqual(items[1].action, models.ACTION_DDTOOL_LOGIN)
-        save_mock.assert_called_once_with([], auth_failed=True)
+        save_mock.assert_called_once_with([], workspaces=[], auth_failed=True)
 
     def test_iter_all_sessions_silent_when_workspaces_cli_absent(self) -> None:
         local = [models.Session(source="local", name="dotfiles", windows=2)]
@@ -170,11 +170,13 @@ class CacheTests(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "sessions.json")
-            cache.save_remote_cache(sessions, auth_failed=False, path=path)
+            workspaces = [models.Workspace(name="tausman5", location="remote")]
+            cache.save_remote_cache(sessions, workspaces=workspaces, auth_failed=False, path=path)
             loaded = cache.load_remote_cache(path=path)
             self.assertIsNotNone(loaded)
             assert loaded is not None
             self.assertFalse(loaded.auth_failed)
+            self.assertEqual(loaded.workspaces, workspaces)
             self.assertEqual(len(loaded.sessions), 1)
             self.assertEqual(loaded.sessions[0].name, "dotfiles")
             self.assertEqual(loaded.sessions[0].ssh_host, "workspace-tausman5")
@@ -226,6 +228,13 @@ class TmuxCmdTests(unittest.TestCase):
             env = tmux_cmd.ssh_env()
             self.assertNotIn("WS_TMUX", env)
             self.assertEqual(env["KEEP_ME"], "yes")
+
+    def test_remote_create_session_cmd_quotes_and_uses_posix_sh(self) -> None:
+        cmd = tmux_cmd.remote_create_session_cmd("feat-auth")
+        self.assertTrue(cmd.startswith("/bin/sh -c '"))
+        self.assertIn("has-session -t", cmd)
+        self.assertIn("new-session -d -c \"$HOME\" -s", cmd)
+        self.assertIn("=feat-auth", cmd)
 
     def test_remote_attach_cmd_wraps_posix_sh_and_refreshes_focused_auth_window(self) -> None:
         # Plain names like `dogweb` would trigger zsh EQUALS expansion (`=dogweb`) if left unquoted.
@@ -359,6 +368,44 @@ class ConnectTests(unittest.TestCase):
         with mock.patch.object(connect, "run_tmux", return_value=self._ok()):
             self.assertEqual(connect._choose_bridge_session_name("tausman5"), "[ws:tausman5]")
 
+    def test_sanitize_session_name(self) -> None:
+        self.assertEqual(connect.sanitize_session_name("  feat.v1:test  "), "feat_v1_test")
+        with self.assertRaises(ValueError):
+            connect.sanitize_session_name("   ")
+
+    def test_create_and_connect_local(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run_tmux(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            calls.append(list(args))
+            if args[0] == "has-session":
+                return self._fail(1)
+            return self._ok()
+
+        with mock.patch.dict(os.environ, {"TMUX": "/tmp/tmux-501/default,123,0"}):
+            with mock.patch.object(connect, "run_tmux", side_effect=fake_run_tmux):
+                name = connect.create_and_connect_local("my.new:sess")
+
+        self.assertEqual(name, "my_new_sess")
+        self.assertEqual(calls[0], ["has-session", "-t", "=my_new_sess"])
+        self.assertEqual(calls[1][:2], ["new-session", "-d"])
+        self.assertIn("my_new_sess", calls[1])
+        self.assertEqual(calls[2], ["switch-client", "-t", "=my_new_sess"])
+
+    def test_create_and_connect_remote(self) -> None:
+        ok = subprocess.CompletedProcess(["ssh"], 0, "", "")
+        with mock.patch.object(connect.subprocess, "run", return_value=ok) as ssh_mock:
+            with mock.patch.object(connect, "_record_created_remote_session") as rec_mock:
+                with mock.patch.object(connect, "connect_remote") as conn_mock:
+                    name = connect.create_and_connect_remote(
+                        "tausman5", "workspace-tausman5", "cred-123"
+                    )
+        self.assertEqual(name, "cred-123")
+        ssh_mock.assert_called_once()
+        self.assertIn("workspace-tausman5", ssh_mock.call_args[0][0])
+        rec_mock.assert_called_once_with("tausman5", "workspace-tausman5", "cred-123")
+        conn_mock.assert_called_once_with("tausman5", "workspace-tausman5", "cred-123", client=None)
+
 
 class CliTests(unittest.TestCase):
     def test_flags_work_before_or_after_subcommand(self) -> None:
@@ -385,7 +432,7 @@ class CliTests(unittest.TestCase):
         auth_line = models.ActionRow(models.ACTION_DDTOOL_LOGIN, "auth needed").to_fzf_line()
         local_line = models.Session(source="local", name="dotfiles").to_fzf_line()
         with mock.patch.object(
-            cli, "_pick_once", side_effect=[(0, auth_line), (0, local_line)]
+            cli, "_pick_once", side_effect=[(0, "", auth_line), (0, "", local_line)]
         ) as pick_mock:
             with mock.patch.object(cli, "run_local_ddtool_login", return_value=True) as login_mock:
                 with mock.patch.object(cache, "clear_remote_cache") as clear_mock:
@@ -397,6 +444,22 @@ class CliTests(unittest.TestCase):
         clear_mock.assert_called_once()
         conn_mock.assert_called_once()
         self.assertEqual(conn_mock.call_args[0][0].session_name, "dotfiles")
+
+    def test_cmd_pick_ctrl_o_creates_new_session_or_returns_on_cancel(self) -> None:
+        with mock.patch.object(
+            cli, "_pick_once", side_effect=[(0, "ctrl-o", ""), (0, "ctrl-o", "")]
+        ) as pick_mock:
+            with mock.patch.object(
+                cli, "_prompt_new_session", side_effect=[False, True]
+            ) as prompt_mock:
+                rc = cli.cmd_pick()
+        self.assertEqual(rc, 0)
+        self.assertEqual(pick_mock.call_count, 2)
+        self.assertEqual(prompt_mock.call_count, 2)
+
+    def test_parse_expect_output(self) -> None:
+        self.assertEqual(cli._parse_expect_output("ctrl-o\n"), ("ctrl-o", ""))
+        self.assertEqual(cli._parse_expect_output("\nlocal\tlocal\t\tdotfiles\tdisp\n"), ("", "local\tlocal\t\tdotfiles\tdisp"))
 
 
 if __name__ == "__main__":

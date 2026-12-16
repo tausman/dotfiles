@@ -398,6 +398,14 @@ def load_cached_items() -> tuple[list[Session | ActionRow], cache.CachedRemoteSt
     return items, cached
 
 
+def available_workspaces(*, verbose: bool = False) -> list[Workspace]:
+    """Return provisioned workspaces from cache immediately, falling back to a live query."""
+    cached = cache.load_remote_cache()
+    if cached is not None and cached.workspaces:
+        return list(cached.workspaces)
+    return list_active_workspaces(verbose=verbose)
+
+
 def fetch_remote_state(
     *,
     bridges: dict[str, LocalBridge] | None = None,
@@ -414,12 +422,12 @@ def fetch_remote_state(
         return [], False
 
     if ws_result.failed:
-        cache.save_remote_cache([], auth_failed=True)
+        cache.save_remote_cache([], workspaces=[], auth_failed=True)
         return [], True
 
     workspaces = ws_result.workspaces
     if not workspaces:
-        cache.save_remote_cache([], auth_failed=False)
+        cache.save_remote_cache([], workspaces=[], auth_failed=False)
         return [], False
 
     collected: list[Session] = []
@@ -447,7 +455,7 @@ def fetch_remote_state(
 
     collected.sort(key=lambda s: (s.source, s.name))
     if not (tracker and tracker.cancelled):
-        cache.save_remote_cache(collected, auth_failed=False)
+        cache.save_remote_cache(collected, workspaces=workspaces, auth_failed=False)
     return collected, False
 
 
@@ -474,13 +482,13 @@ def iter_all_sessions(
         return
 
     if ws_result.failed:
-        cache.save_remote_cache([], auth_failed=True)
+        cache.save_remote_cache([], workspaces=[], auth_failed=True)
         yield build_auth_action_row()
         return
 
     workspaces = ws_result.workspaces
     if not workspaces:
-        cache.save_remote_cache([], auth_failed=False)
+        cache.save_remote_cache([], workspaces=[], auth_failed=False)
         return
 
     collected: list[Session] = []
@@ -512,4 +520,4 @@ def iter_all_sessions(
 
     collected.sort(key=lambda s: (s.source, s.name))
     if not (tracker and tracker.cancelled):
-        cache.save_remote_cache(collected, auth_failed=False)
+        cache.save_remote_cache(collected, workspaces=workspaces, auth_failed=False)

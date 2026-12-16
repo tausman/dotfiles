@@ -4,17 +4,26 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 
-from .discovery import list_local_state
-from .models import BRIDGE_OPTION, LocalBridge, Selection
+from . import cache
+from .discovery import list_local_state, probe_control_path
+from .models import BRIDGE_OPTION, LocalBridge, Selection, Session
 from .tmux_cmd import (
     NO_REMOTE_CLIENT_EXIT,
     local_bridge_shell_cmd,
+    remote_create_session_cmd,
     remote_switch_client_cmd,
     run_tmux,
     ssh_env,
 )
+
+
+def sanitize_session_name(raw: str) -> str:
+    """Normalize a user-provided tmux session name (replacing `.` and `:` with `_`)."""
+    name = raw.strip().replace(".", "_").replace(":", "_")
+    if not name:
+        raise ValueError("Session name cannot be empty.")
+    return name
 
 
 def _switch_or_attach(target: str, *, client: str | None = None) -> None:
@@ -183,3 +192,89 @@ def connect_selection(selection: Selection, *, client: str | None = None) -> Non
             selection.session_name,
             client=client,
         )
+
+
+def _record_created_remote_session(
+    workspace: str, ssh_host: str, session_name: str
+) -> None:
+    """Optimistically add a newly created remote session to the local cache."""
+    cached = cache.load_remote_cache()
+    if cached is None:
+        return
+    if any(s.source == workspace and s.name == session_name for s in cached.sessions):
+        return
+    updated = list(cached.sessions)
+    updated.append(
+        Session(
+            source=workspace,
+            name=session_name,
+            windows=1,
+            attached=False,
+            activity=0,
+            ssh_host=ssh_host,
+        )
+    )
+    updated.sort(key=lambda s: (s.source, s.name))
+    cache.save_remote_cache(
+        updated, workspaces=cached.workspaces, auth_failed=cached.auth_failed
+    )
+
+
+def create_and_connect_local(session_name: str, *, client: str | None = None) -> str:
+    """Create a local tmux session in `$HOME` (if missing) and switch to it."""
+    name = sanitize_session_name(session_name)
+    exists = run_tmux(["has-session", "-t", f"={name}"])
+    if exists.returncode != 0:
+        created = run_tmux(
+            ["new-session", "-d", "-c", os.path.expanduser("~"), "-s", name]
+        )
+        if created.returncode != 0:
+            raise RuntimeError(
+                f"Failed to create local session {name}: "
+                f"{created.stderr.strip() or created.returncode}"
+            )
+    connect_local(name, client=client)
+    return name
+
+
+def create_and_connect_remote(
+    workspace: str,
+    ssh_host: str,
+    session_name: str,
+    *,
+    client: str | None = None,
+    timeout: float = 10.0,
+) -> str:
+    """Create a detached tmux session on a remote workspace and connect to it."""
+    name = sanitize_session_name(session_name)
+    cmd = [
+        "ssh",
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=5",
+        "-o", "ServerAliveInterval=5",
+        "-o", "ServerAliveCountMax=1",
+        "-o", "ProxyCommand=none",
+        "-o", "ClearAllForwardings=yes",
+        "-o", "ForwardAgent=no",
+        "-o", "ControlMaster=auto",
+        "-o", f"ControlPath={probe_control_path()}",
+        "-o", "ControlPersist=5m",
+        ssh_host,
+        remote_create_session_cmd(name),
+    ]
+    result = subprocess.run(
+        cmd,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        env=ssh_env(),
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Failed to create session {name!r} on {workspace}: "
+            f"{result.stderr.strip() or f'ssh exit {result.returncode}'}"
+        )
+
+    _record_created_remote_session(workspace, ssh_host, name)
+    connect_remote(workspace, ssh_host, name, client=client)
+    return name

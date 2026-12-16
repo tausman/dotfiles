@@ -15,15 +15,30 @@ import threading
 import time
 
 from . import cache
-from .connect import connect_local, connect_remote, connect_selection
+from .connect import (
+    connect_local,
+    connect_remote,
+    connect_selection,
+    create_and_connect_local,
+    create_and_connect_remote,
+)
 from .discovery import (
     ProbeTracker,
+    available_workspaces,
     fetch_remote_state,
     iter_all_sessions,
     list_active_workspaces,
     load_cached_items,
 )
-from .models import ACTION_DDTOOL_LOGIN, DEFAULT_DDTOOL_DATACENTER, Selection
+from .models import (
+    ACTION_DDTOOL_LOGIN,
+    ANSI_CYAN,
+    ANSI_RESET,
+    ANSI_YELLOW,
+    DEFAULT_DDTOOL_DATACENTER,
+    Selection,
+    Workspace,
+)
 
 DEFAULT_DDTOOL_FALLBACK = "/opt/dogbrew/bin/ddtool"
 
@@ -138,8 +153,74 @@ def cmd_list(*, cached: bool = False, verbose: bool = False) -> int:
     return 0
 
 
-def _pick_once(*, verbose: bool = False) -> tuple[int, str]:
-    """Run one fzf invocation and return `(exit_code, chosen_line)`.
+def _parse_expect_output(raw_out: str) -> tuple[str, str]:
+    """Split `fzf --expect=...` output into `(key, chosen_line)`."""
+    lines = raw_out.splitlines()
+    if not lines:
+        return "", ""
+    key = lines[0].strip()
+    chosen = lines[1].strip() if len(lines) >= 2 else ""
+    return key, chosen
+
+
+def _pick_new_session_target(workspaces: list[Workspace]) -> tuple[str, str] | None:
+    """Open an fzf chooser for `[local]` + every active workspace. Returns `(source, ssh_host)`."""
+    rows = [f"local\t\t{ANSI_CYAN}[local]{ANSI_RESET}"]
+    for ws in sorted(workspaces, key=lambda w: w.name):
+        rows.append(f"{ws.name}\t{ws.ssh_host}\t{ANSI_YELLOW}[{ws.name}]{ANSI_RESET}")
+
+    fzf_cmd = [
+        "fzf",
+        "--ansi",
+        "--delimiter=\t",
+        "--with-nth=3",
+        "--layout=reverse",
+        "--border=none",
+        "--prompt=target> ",
+        "--header=Select workspace (or local) for new session  |  Esc: back",
+    ]
+    proc = subprocess.run(
+        fzf_cmd,
+        input="\n".join(rows) + "\n",
+        text=True,
+        stdout=subprocess.PIPE,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    parts = proc.stdout.strip().split("\t")
+    if len(parts) < 2 or not parts[0]:
+        return None
+    return parts[0], parts[1]
+
+
+def _prompt_new_session(*, client: str | None = None, verbose: bool = False) -> bool:
+    """Interactive two-step flow: pick workspace/local, prompt for name, create & connect.
+
+    Returns True when a session was created and connected, or False if the user cancelled
+    (so the caller can return smoothly to the main session picker).
+    """
+    target = _pick_new_session_target(available_workspaces(verbose=verbose))
+    if target is None:
+        return False
+
+    source, ssh_host = target
+    try:
+        raw_name = input(f"New session name on [{source}] (empty to cancel): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return False
+
+    if not raw_name:
+        return False
+
+    if source == "local":
+        create_and_connect_local(raw_name, client=client)
+    else:
+        create_and_connect_remote(source, ssh_host, raw_name, client=client)
+    return True
+
+
+def _pick_once(*, verbose: bool = False) -> tuple[int, str, str]:
+    """Run one fzf invocation and return `(exit_code, expect_key, chosen_line)`.
 
     When a remote session cache exists, renders local + cached remote sessions
     immediately (~10ms) and probes live state in the background for this invocation
@@ -156,8 +237,9 @@ def _pick_once(*, verbose: bool = False) -> tuple[int, str]:
         "--with-nth=5",
         "--layout=reverse",
         "--border=none",
+        "--expect=ctrl-o",
         "--prompt=session> ",
-        "--header=Enter: connect  |  Ctrl-R: refresh  |  Esc: cancel",
+        "--header=Enter: connect  |  Ctrl-O: new session  |  Ctrl-R: refresh  |  Esc: cancel",
         f"--bind=ctrl-r:reload({reload_live_cmd})",
     ]
 
@@ -206,13 +288,14 @@ def _pick_once(*, verbose: bool = False) -> tuple[int, str]:
 
             try:
                 assert proc.stdout is not None
-                chosen_line = proc.stdout.read().strip()
+                raw_out = proc.stdout.read()
                 exit_code = proc.wait()
             finally:
                 tracker.cancel_all()
                 refresher.join(timeout=0.5)
 
-            return exit_code, chosen_line
+            key, chosen_line = _parse_expect_output(raw_out)
+            return exit_code, key, chosen_line
 
     # Cold start (no cache yet): stream live local + remote sessions directly into fzf.
     proc = subprocess.Popen(
@@ -243,20 +326,26 @@ def _pick_once(*, verbose: bool = False) -> tuple[int, str]:
 
     try:
         assert proc.stdout is not None
-        chosen_line = proc.stdout.read().strip()
+        raw_out = proc.stdout.read()
         exit_code = proc.wait()
     finally:
         # Cancel any still-running SSH probes immediately once fzf exits.
         tracker.cancel_all()
         feeder.join(timeout=0.5)
 
-    return exit_code, chosen_line
+    key, chosen_line = _parse_expect_output(raw_out)
+    return exit_code, key, chosen_line
 
 
 def cmd_pick(*, client: str | None = None, verbose: bool = False) -> int:
     """Open an interactive streaming fzf picker and connect to the chosen session."""
     while True:
-        exit_code, chosen_line = _pick_once(verbose=verbose)
+        exit_code, key, chosen_line = _pick_once(verbose=verbose)
+
+        if key == "ctrl-o":
+            if _prompt_new_session(client=client, verbose=verbose):
+                return 0
+            continue
 
         # fzf returns 130 on Esc/Ctrl-C and 1 on empty match; both are normal cancellations.
         if exit_code in (1, 130) or not chosen_line:
@@ -275,6 +364,28 @@ def cmd_pick(*, client: str | None = None, verbose: bool = False) -> int:
 
         connect_selection(selection, client=client)
         return 0
+
+
+def cmd_new(
+    source: str,
+    session_name: str,
+    *,
+    client: str | None = None,
+    verbose: bool = False,
+) -> int:
+    """Create a new session on local tmux or a workspace and connect to it."""
+    if source == "local":
+        create_and_connect_local(session_name, client=client)
+        return 0
+
+    ssh_host = f"workspace-{source}"
+    for ws in available_workspaces(verbose=verbose):
+        if ws.name == source:
+            ssh_host = ws.ssh_host
+            break
+
+    create_and_connect_remote(source, ssh_host, session_name, client=client)
+    return 0
 
 
 def cmd_connect(
@@ -352,6 +463,14 @@ def build_parser() -> argparse.ArgumentParser:
     connect_parser.add_argument("source", help="'local' or a workspace name (e.g. tausman5).")
     connect_parser.add_argument("session", help="Target tmux session name.")
 
+    new_parser = subparsers.add_parser(
+        "new",
+        parents=[sub_common],
+        help="Create a new tmux session on local or a workspace and connect to it.",
+    )
+    new_parser.add_argument("source", help="'local' or a workspace name (e.g. tausman5).")
+    new_parser.add_argument("session", help="New tmux session name.")
+
     return parser
 
 
@@ -365,6 +484,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_list(cached=getattr(args, "cached", False), verbose=args.verbose)
         if command == "connect":
             return cmd_connect(
+                args.source, args.session, client=args.client, verbose=args.verbose
+            )
+        if command == "new":
+            return cmd_new(
                 args.source, args.session, client=args.client, verbose=args.verbose
             )
         return cmd_pick(client=args.client, verbose=args.verbose)
