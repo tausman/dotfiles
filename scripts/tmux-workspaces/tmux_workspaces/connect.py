@@ -184,14 +184,26 @@ def connect_selection(selection: Selection, *, client: str | None = None) -> Non
     """Dispatch a parsed fzf Selection to the appropriate local or remote connector."""
     if selection.is_local:
         connect_local(selection.session_name, client=client)
-    else:
-        ssh_host = selection.ssh_host or f"workspace-{selection.source}"
-        connect_remote(
+        return
+
+    ssh_host = selection.ssh_host or f"workspace-{selection.source}"
+    if selection.is_create:
+        # Idempotent: attaches to an existing remote session of that name (e.g. `scratch`)
+        # if it already exists, creating it only when missing.
+        create_and_connect_remote(
             selection.source,
             ssh_host,
             selection.session_name,
             client=client,
         )
+        return
+
+    connect_remote(
+        selection.source,
+        ssh_host,
+        selection.session_name,
+        client=client,
+    )
 
 
 def _record_created_remote_session(

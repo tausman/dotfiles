@@ -16,6 +16,7 @@ REMOTE_TTY_OPTION = "@ws_bridge_tty"
 
 ACTION_DDTOOL_LOGIN = "ddtool-login"
 DEFAULT_DDTOOL_DATACENTER = "us1.ddbuild.io"
+DEFAULT_REMOTE_SESSION = "scratch"
 
 
 def _sanitize_field(value: str) -> str:
@@ -123,10 +124,35 @@ class ActionRow:
 
 
 @dataclass(frozen=True)
+class EmptyWorkspaceRow:
+    """Selectable row for a provisioned workspace that currently has no running tmux sessions."""
+
+    workspace: Workspace
+    default_session: str = DEFAULT_REMOTE_SESSION
+
+    def format_display(self) -> str:
+        return (
+            f"{ANSI_YELLOW}[{self.workspace.name}]{ANSI_RESET}"
+            f"{ANSI_DIM}(no tmux sessions — Enter to open '{self.default_session}'){ANSI_RESET}"
+        )
+
+    def to_fzf_line(self) -> str:
+        return "\t".join(
+            [
+                "create",
+                _sanitize_field(self.workspace.name),
+                _sanitize_field(self.workspace.ssh_host),
+                _sanitize_field(self.default_session),
+                _sanitize_field(self.format_display()),
+            ]
+        )
+
+
+@dataclass(frozen=True)
 class Selection:
     """Parsed selection returned from fzf."""
 
-    kind: str  # "local" | "remote" | "action"
+    kind: str  # "local" | "remote" | "create" | "action"
     source: str  # "local" | workspace name | action id
     ssh_host: str
     session_name: str
@@ -134,6 +160,10 @@ class Selection:
     @property
     def is_local(self) -> bool:
         return self.kind == "local"
+
+    @property
+    def is_create(self) -> bool:
+        return self.kind == "create"
 
     @property
     def is_action(self) -> bool:
@@ -145,7 +175,7 @@ class Selection:
         if len(parts) < 4:
             raise ValueError(f"Invalid selection line (expected >=4 tab fields): {line!r}")
         kind, source, ssh_host, session_name = parts[0], parts[1], parts[2], parts[3]
-        if kind not in ("local", "remote", "action") or not source or not session_name:
+        if kind not in ("local", "remote", "create", "action") or not source or not session_name:
             raise ValueError(f"Malformed selection fields: {parts[:4]!r}")
         return cls(
             kind=kind,

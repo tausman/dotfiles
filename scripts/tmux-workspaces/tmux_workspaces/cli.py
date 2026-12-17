@@ -28,6 +28,7 @@ from .discovery import (
     fetch_remote_state,
     iter_all_sessions,
     list_active_workspaces,
+    list_active_workspaces_result,
     load_cached_items,
 )
 from .models import (
@@ -52,20 +53,46 @@ def _find_ddtool_bin() -> str | None:
     return None
 
 
-def run_local_ddtool_login() -> bool:
-    """Run `ddtool auth login` interactively inside the popup (with real browser access)."""
+def run_local_ddtool_login(*, verbose: bool = False) -> bool:
+    """Force a fresh vaultless Ticino + Vault login via ddtool, then verify workspaces list.
+
+    Passes `DDTOOL_ENABLE_VAULTLESS_AUTH=true`, `--mode=auth-code`, and `--force` so
+    ddtool actually refreshes the Ticino session used by `rapid-devex-workspaces`
+    instead of exiting 0 early on a cached legacy Vault credential.
+    """
     ddtool_bin = _find_ddtool_bin()
     if not ddtool_bin:
         print("[tmux-workspaces] ddtool not found on PATH.", file=sys.stderr)
         input("Press Enter to continue...")
         return False
 
-    cmd = [ddtool_bin, "auth", "login", "--datacenter", DEFAULT_DDTOOL_DATACENTER]
-    print(f"[tmux-workspaces] Running `ddtool auth login --datacenter {DEFAULT_DDTOOL_DATACENTER}`...")
-    result = subprocess.run(cmd)
+    cmd = [
+        ddtool_bin,
+        "auth",
+        "login",
+        "--mode=auth-code",
+        f"--datacenter={DEFAULT_DDTOOL_DATACENTER}",
+        "--force",
+    ]
+    env = os.environ.copy()
+    env["DDTOOL_ENABLE_VAULTLESS_AUTH"] = "true"
+    print(
+        f"[tmux-workspaces] Running `DDTOOL_ENABLE_VAULTLESS_AUTH=true ddtool auth login "
+        f"--mode=auth-code --datacenter={DEFAULT_DDTOOL_DATACENTER} --force`..."
+    )
+    result = subprocess.run(cmd, env=env)
     if result.returncode != 0:
         print(
             f"\n[tmux-workspaces] ddtool auth login exited with status {result.returncode}.",
+            file=sys.stderr,
+        )
+        input("Press Enter to return to picker...")
+        return False
+
+    ws_check = list_active_workspaces_result(verbose=verbose)
+    if ws_check.failed:
+        print(
+            f"\n[tmux-workspaces] workspaces list still failed after login: {ws_check.reason}",
             file=sys.stderr,
         )
         input("Press Enter to return to picker...")
@@ -248,7 +275,9 @@ def _pick_once(*, verbose: bool = False) -> tuple[int, str, str]:
     if cached_bundle is not None:
         cached_items, cached_remote = cached_bundle
         initial_fp = cache.remote_fingerprint(
-            cached_remote.sessions, cached_remote.auth_failed
+            cached_remote.sessions,
+            cached_remote.auth_failed,
+            workspaces=cached_remote.workspaces,
         )
         with tempfile.TemporaryDirectory(prefix="tmux-ws-fzf-") as sock_dir:
             sock_path = os.path.join(sock_dir, "fzf.sock")
@@ -274,12 +303,14 @@ def _pick_once(*, verbose: bool = False) -> tuple[int, str, str]:
                     pass
 
             def _refresh_in_background() -> None:
-                remote_sessions, auth_failed = fetch_remote_state(
+                remote_sessions, remote_workspaces, auth_failed = fetch_remote_state(
                     tracker=tracker, verbose=verbose
                 )
                 if tracker.cancelled:
                     return
-                fresh_fp = cache.remote_fingerprint(remote_sessions, auth_failed)
+                fresh_fp = cache.remote_fingerprint(
+                    remote_sessions, auth_failed, workspaces=remote_workspaces
+                )
                 if fresh_fp != initial_fp:
                     _post_fzf_action(sock_path, f"reload-sync({reload_cached_cmd})")
 
@@ -357,7 +388,7 @@ def cmd_pick(*, client: str | None = None, verbose: bool = False) -> int:
         selection = Selection.from_fzf_line(chosen_line)
         if selection.is_action:
             if selection.source == ACTION_DDTOOL_LOGIN:
-                if run_local_ddtool_login():
+                if run_local_ddtool_login(verbose=verbose):
                     cache.clear_remote_cache()
                 continue
             return 0

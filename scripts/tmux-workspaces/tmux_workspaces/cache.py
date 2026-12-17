@@ -35,16 +35,20 @@ def cache_file_path() -> str:
 
 
 def remote_fingerprint(
-    sessions: list[Session], auth_failed: bool
-) -> tuple[bool, tuple[tuple[str, str, int, bool, str], ...]]:
+    sessions: list[Session],
+    auth_failed: bool,
+    *,
+    workspaces: list[Workspace] | None = None,
+) -> tuple[bool, tuple[str, ...], tuple[tuple[str, str, int, bool, str], ...]]:
     """Canonical key for comparing whether a live probe changed the remote list."""
+    ws_names = tuple(sorted(ws.name for ws in (workspaces or [])))
     rows = tuple(
         sorted(
             (s.source, s.name, s.windows, s.attached, s.ssh_host)
             for s in sessions
         )
     )
-    return (auth_failed, rows)
+    return (auth_failed, ws_names, rows)
 
 
 def load_remote_cache(path: str | None = None) -> CachedRemoteState | None:

@@ -61,6 +61,17 @@ class ModelsTests(unittest.TestCase):
         self.assertFalse(selection.is_local)
         self.assertEqual(selection.source, models.ACTION_DDTOOL_LOGIN)
 
+    def test_empty_workspace_row_fzf_line_round_trip(self) -> None:
+        ws = models.Workspace(name="tausman5", location="remote")
+        row = models.EmptyWorkspaceRow(workspace=ws)
+        selection = models.Selection.from_fzf_line(row.to_fzf_line())
+        self.assertTrue(selection.is_create)
+        self.assertFalse(selection.is_local)
+        self.assertFalse(selection.is_action)
+        self.assertEqual(selection.source, "tausman5")
+        self.assertEqual(selection.ssh_host, "workspace-tausman5")
+        self.assertEqual(selection.session_name, "scratch")
+
     def test_invalid_selection_raises(self) -> None:
         with self.assertRaises(ValueError):
             models.Selection.from_fzf_line("not-enough-fields")
@@ -146,6 +157,23 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(items[1].action, models.ACTION_DDTOOL_LOGIN)
         save_mock.assert_called_once_with([], workspaces=[], auth_failed=True)
 
+    def test_iter_all_sessions_emits_empty_workspace_row_when_no_sessions(self) -> None:
+        local = [models.Session(source="local", name="dotfiles", windows=2)]
+        ws_res = discovery.WorkspaceListResult(
+            workspaces=[models.Workspace(name="tausman5", location="remote")]
+        )
+        with mock.patch.object(discovery, "list_local_state", return_value=(local, {})):
+            with mock.patch.object(
+                discovery, "list_active_workspaces_result", return_value=ws_res
+            ):
+                with mock.patch.object(discovery, "list_workspace_sessions", return_value=[]):
+                    with mock.patch.object(cache, "save_remote_cache"):
+                        items = list(discovery.iter_all_sessions())
+        self.assertEqual(len(items), 2)
+        self.assertIsInstance(items[1], models.EmptyWorkspaceRow)
+        assert isinstance(items[1], models.EmptyWorkspaceRow)
+        self.assertEqual(items[1].workspace.name, "tausman5")
+
     def test_iter_all_sessions_silent_when_workspaces_cli_absent(self) -> None:
         local = [models.Session(source="local", name="dotfiles", windows=2)]
         with mock.patch.object(discovery, "list_local_state", return_value=(local, {})):
@@ -209,6 +237,10 @@ class CacheTests(unittest.TestCase):
             sessions=[
                 models.Session(source="tausman5", name="scratch", windows=1, ssh_host="workspace-tausman5")
             ],
+            workspaces=[
+                models.Workspace(name="tausman5", location="remote"),
+                models.Workspace(name="tausman4", location="remote"),
+            ],
             auth_failed=False,
         )
         with mock.patch.object(cache, "load_remote_cache", return_value=cached_remote):
@@ -217,9 +249,11 @@ class CacheTests(unittest.TestCase):
         self.assertIsNotNone(loaded)
         assert loaded is not None
         items, _ = loaded
-        self.assertEqual(len(items), 2)
+        self.assertEqual(len(items), 3)
         assert isinstance(items[1], models.Session)
         self.assertTrue(items[1].bridge_live)
+        assert isinstance(items[2], models.EmptyWorkspaceRow)
+        self.assertEqual(items[2].workspace.name, "tausman4")
 
 
 class TmuxCmdTests(unittest.TestCase):
@@ -392,6 +426,19 @@ class ConnectTests(unittest.TestCase):
         self.assertIn("my_new_sess", calls[1])
         self.assertEqual(calls[2], ["switch-client", "-t", "=my_new_sess"])
 
+    def test_connect_selection_create_uses_idempotent_remote_create(self) -> None:
+        sel = models.Selection(
+            kind="create",
+            source="tausman5",
+            ssh_host="workspace-tausman5",
+            session_name="scratch",
+        )
+        with mock.patch.object(connect, "create_and_connect_remote") as create_mock:
+            connect.connect_selection(sel, client="/dev/ttys001")
+        create_mock.assert_called_once_with(
+            "tausman5", "workspace-tausman5", "scratch", client="/dev/ttys001"
+        )
+
     def test_create_and_connect_remote(self) -> None:
         ok = subprocess.CompletedProcess(["ssh"], 0, "", "")
         with mock.patch.object(connect.subprocess, "run", return_value=ok) as ssh_mock:
@@ -419,14 +466,41 @@ class CliTests(unittest.TestCase):
         self.assertEqual(before.command, "list")
         self.assertEqual(after.command, "list")
 
-    def test_run_local_ddtool_login_passes_datacenter(self) -> None:
+    def test_run_local_ddtool_login_forces_vaultless_and_verifies_workspaces(self) -> None:
         ok = subprocess.CompletedProcess(["ddtool"], 0)
+        ws_ok = discovery.WorkspaceListResult(
+            workspaces=[models.Workspace(name="tausman5", location="remote")]
+        )
         with mock.patch.object(cli, "_find_ddtool_bin", return_value="/opt/dogbrew/bin/ddtool"):
             with mock.patch.object(cli.subprocess, "run", return_value=ok) as run_mock:
-                self.assertTrue(cli.run_local_ddtool_login())
-        run_mock.assert_called_once_with(
-            ["/opt/dogbrew/bin/ddtool", "auth", "login", "--datacenter", "us1.ddbuild.io"]
+                with mock.patch.object(
+                    cli, "list_active_workspaces_result", return_value=ws_ok
+                ) as check_mock:
+                    self.assertTrue(cli.run_local_ddtool_login())
+        run_mock.assert_called_once()
+        self.assertEqual(
+            run_mock.call_args[0][0],
+            [
+                "/opt/dogbrew/bin/ddtool",
+                "auth",
+                "login",
+                "--mode=auth-code",
+                "--datacenter=us1.ddbuild.io",
+                "--force",
+            ],
         )
+        self.assertEqual(run_mock.call_args[1]["env"]["DDTOOL_ENABLE_VAULTLESS_AUTH"], "true")
+        check_mock.assert_called_once()
+
+    def test_run_local_ddtool_login_reports_when_workspaces_still_fails(self) -> None:
+        ok = subprocess.CompletedProcess(["ddtool"], 0)
+        ws_fail = discovery.WorkspaceListResult(failed=True, reason="vpn disconnected")
+        with mock.patch.object(cli, "_find_ddtool_bin", return_value="/opt/dogbrew/bin/ddtool"):
+            with mock.patch.object(cli.subprocess, "run", return_value=ok):
+                with mock.patch.object(cli, "list_active_workspaces_result", return_value=ws_fail):
+                    with mock.patch("builtins.input", return_value="") as input_mock:
+                        self.assertFalse(cli.run_local_ddtool_login())
+        input_mock.assert_called_once()
 
     def test_cmd_pick_runs_ddtool_login_and_reopens_picker(self) -> None:
         auth_line = models.ActionRow(models.ACTION_DDTOOL_LOGIN, "auth needed").to_fzf_line()

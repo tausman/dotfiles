@@ -20,6 +20,7 @@ from .models import (
     ACTION_DDTOOL_LOGIN,
     BRIDGE_OPTION,
     ActionRow,
+    EmptyWorkspaceRow,
     LocalBridge,
     Session,
     Workspace,
@@ -383,16 +384,32 @@ def list_workspace_sessions(
     )
 
 
-def load_cached_items() -> tuple[list[Session | ActionRow], cache.CachedRemoteState] | None:
+PickerItem = Session | EmptyWorkspaceRow | ActionRow
+
+
+def _empty_workspace_rows(
+    workspaces: list[Workspace], sessions: list[Session]
+) -> list[EmptyWorkspaceRow]:
+    """Build placeholder rows for provisioned workspaces that currently have 0 tmux sessions."""
+    populated = {s.source for s in sessions}
+    return [
+        EmptyWorkspaceRow(workspace=ws)
+        for ws in sorted(workspaces, key=lambda w: w.name)
+        if ws.name not in populated
+    ]
+
+
+def load_cached_items() -> tuple[list[PickerItem], cache.CachedRemoteState] | None:
     """Return live local sessions + cached remote sessions (~10ms), or None if no cache exists."""
     cached = cache.load_remote_cache()
     if cached is None:
         return None
 
     local_sessions, bridges = list_local_state()
-    items: list[Session | ActionRow] = list(local_sessions)
+    items: list[PickerItem] = list(local_sessions)
     for session in cached.sessions:
         items.append(replace(session, bridge_live=(session.source in bridges)))
+    items.extend(_empty_workspace_rows(cached.workspaces, cached.sessions))
     if cached.auth_failed:
         items.append(build_auth_action_row())
     return items, cached
@@ -412,23 +429,23 @@ def fetch_remote_state(
     tracker: ProbeTracker | None = None,
     max_workers: int = 8,
     verbose: bool = False,
-) -> tuple[list[Session], bool]:
+) -> tuple[list[Session], list[Workspace], bool]:
     """Probe all active workspaces in parallel and persist the fresh snapshot to cache."""
     if bridges is None:
         _, bridges = list_local_state()
 
     ws_result = list_active_workspaces_result(tracker=tracker, verbose=verbose)
     if tracker and tracker.cancelled:
-        return [], False
+        return [], [], False
 
     if ws_result.failed:
         cache.save_remote_cache([], workspaces=[], auth_failed=True)
-        return [], True
+        return [], [], True
 
     workspaces = ws_result.workspaces
     if not workspaces:
         cache.save_remote_cache([], workspaces=[], auth_failed=False)
-        return [], False
+        return [], [], False
 
     collected: list[Session] = []
     workers = max(1, min(max_workers, len(workspaces)))
@@ -445,7 +462,7 @@ def fetch_remote_state(
         }
         for future in as_completed(futures):
             if tracker and tracker.cancelled:
-                return [], False
+                return [], [], False
             try:
                 collected.extend(future.result())
             except Exception as exc:
@@ -456,7 +473,7 @@ def fetch_remote_state(
     collected.sort(key=lambda s: (s.source, s.name))
     if not (tracker and tracker.cancelled):
         cache.save_remote_cache(collected, workspaces=workspaces, auth_failed=False)
-    return collected, False
+    return collected, workspaces, False
 
 
 def iter_all_sessions(
@@ -464,11 +481,12 @@ def iter_all_sessions(
     tracker: ProbeTracker | None = None,
     max_workers: int = 8,
     verbose: bool = False,
-) -> Iterator[Session | ActionRow]:
+) -> Iterator[PickerItem]:
     """Stream local sessions immediately, followed by remote workspace sessions in parallel.
 
-    Updates the disk cache when the live scan finishes without cancellation. If
-    `workspaces list --json` fails, emits a selectable `[auth]` ActionRow.
+    Updates the disk cache when the live scan finishes without cancellation. Emits an
+    `EmptyWorkspaceRow` for any provisioned workspace with 0 running tmux sessions, and
+    a selectable `[auth]` ActionRow if `workspaces list --json` fails.
     """
     local_sessions, bridges = list_local_state()
     for session in local_sessions:
@@ -507,12 +525,16 @@ def iter_all_sessions(
         for future in as_completed(futures):
             if tracker and tracker.cancelled:
                 return
+            ws = futures[future]
             try:
                 sessions = future.result()
             except Exception as exc:
                 if verbose:
-                    ws = futures[future]
                     print(f"[tmux-workspaces] error probing {ws.name}: {exc}", file=sys.stderr)
+                yield EmptyWorkspaceRow(workspace=ws)
+                continue
+            if not sessions:
+                yield EmptyWorkspaceRow(workspace=ws)
                 continue
             collected.extend(sessions)
             for session in sessions:
