@@ -1,6 +1,6 @@
 {
-  "defaultProvider": "ai-gw-openai",
-  "defaultModel": "openai/gpt-6-astra",
+  "defaultProvider": "ai-gw-google",
+  "defaultModel": "gemini-4-neon",
   "defaultThinkingLevel": "high",
   "packages": [
     "npm:context-mode",

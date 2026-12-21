@@ -13,6 +13,7 @@
   # General-purpose CLI tools not tied to a specific tool module.
   home.packages = with pkgs; [
     curl
+    grpcurl
     jq
     kubectl
     datadog-pup # Datadog CLI (provides `pup`; pkgs.pup is an unrelated HTML parser).
