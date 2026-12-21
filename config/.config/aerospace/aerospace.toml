@@ -3,7 +3,7 @@
 # vim-key focus/move, same workspace numbers, so muscle memory transfers both ways.
 #
 # Linked live from the dotfiles (nix-config/modules/aerospace.nix), so edits here apply
-# on the next `alt-shift-c` (reload-config) — no darwin-rebuild needed. The app itself is
+# on the next `ctrl-alt-shift-c` (reload-config) — no darwin-rebuild needed. The app itself is
 # a Homebrew cask, declared in nix-config/darwin.nix.
 
 # AeroSpace launches itself at login (it's a brew cask, not a nix-managed launchd job).
@@ -39,59 +39,61 @@ outer.bottom = 6
 preset = 'qwerty'
 
 # --- main mode -------------------------------------------------------------------
-# alt (Option), NOT cmd: macOS reserves most cmd combos system-wide, and alt is what
-# the i3 config uses ($mod = Mod1).
+# ctrl-alt (Ctrl+Option), NOT cmd or bare alt: macOS reserves cmd combos system-wide,
+# and nested tmux uses bare alt (M-a, M-h/j/k/l, M-w, ...). Keeping AeroSpace on
+# ctrl-alt gives a clean three-tier stack (Ctrl = inner tmux, Alt = outer tmux when
+# nested, Ctrl+Alt = AeroSpace) with zero collisions.
 [mode.main.binding]
 
 # launching. `open -na` forces a NEW instance rather than raising the running one,
 # which is what i3's `exec $term` does.
-alt-enter = 'exec-and-forget open -na Ghostty'
-alt-b = 'exec-and-forget open -na "Google Chrome"'
-alt-shift-q = 'close'
+ctrl-alt-enter = 'exec-and-forget open -na Ghostty'
+ctrl-alt-b = 'exec-and-forget open -na "Google Chrome"'
+ctrl-alt-shift-q = 'close'
 
 # focus (vim keys)
-alt-h = 'focus left'
-alt-j = 'focus down'
-alt-k = 'focus up'
-alt-l = 'focus right'
+ctrl-alt-h = 'focus left'
+ctrl-alt-j = 'focus down'
+ctrl-alt-k = 'focus up'
+ctrl-alt-l = 'focus right'
 
 # move (vim keys)
-alt-shift-h = 'move left'
-alt-shift-j = 'move down'
-alt-shift-k = 'move up'
-alt-shift-l = 'move right'
+ctrl-alt-shift-h = 'move left'
+ctrl-alt-shift-j = 'move down'
+ctrl-alt-shift-k = 'move up'
+ctrl-alt-shift-l = 'move right'
 
 # layout. AeroSpace's `layout` toggles between the listed values, so a single key
 # flips back and forth like i3's `layout toggle`.
-alt-v = 'split vertical'
-alt-s = 'split horizontal'
-alt-f = 'fullscreen'
-alt-e = 'layout tiles horizontal vertical'
-alt-w = 'layout accordion horizontal vertical'
-alt-shift-space = 'layout floating tiling'
+ctrl-alt-v = 'split vertical'
+ctrl-alt-s = 'split horizontal'
+ctrl-alt-f = 'fullscreen'
+ctrl-alt-e = 'layout tiles horizontal vertical'
+ctrl-alt-w = 'layout accordion horizontal vertical'
+ctrl-alt-shift-space = 'layout floating tiling'
 
 # workspaces
-alt-1 = 'workspace 1'
-alt-2 = 'workspace 2'
-alt-3 = 'workspace 3'
-alt-4 = 'workspace 4'
-alt-5 = 'workspace 5'
-alt-shift-1 = 'move-node-to-workspace 1'
-alt-shift-2 = 'move-node-to-workspace 2'
-alt-shift-3 = 'move-node-to-workspace 3'
-alt-shift-4 = 'move-node-to-workspace 4'
-alt-shift-5 = 'move-node-to-workspace 5'
-alt-tab = 'workspace-back-and-forth'
+ctrl-alt-1 = 'workspace 1'
+ctrl-alt-2 = 'workspace 2'
+ctrl-alt-3 = 'workspace 3'
+ctrl-alt-4 = 'workspace 4'
+ctrl-alt-5 = 'workspace 5'
+ctrl-alt-shift-1 = 'move-node-to-workspace 1'
+ctrl-alt-shift-2 = 'move-node-to-workspace 2'
+ctrl-alt-shift-3 = 'move-node-to-workspace 3'
+ctrl-alt-shift-4 = 'move-node-to-workspace 4'
+ctrl-alt-shift-5 = 'move-node-to-workspace 5'
+ctrl-alt-tab = 'workspace-back-and-forth'
 # toggle between the last two focused windows *within* the workspace — the
 # swap key when two apps are stacked in an accordion
-alt-backtick = 'focus-back-and-forth'
+ctrl-alt-backtick = 'focus-back-and-forth'
 
 # monitors (no i3 equivalent needed there — the VNC session is single-display)
-alt-shift-tab = 'move-workspace-to-monitor --wrap-around next'
+ctrl-alt-shift-tab = 'move-workspace-to-monitor --wrap-around next'
 
 # AeroSpace itself
-alt-shift-c = 'reload-config'
-alt-r = 'mode resize'
+ctrl-alt-shift-c = 'reload-config'
+ctrl-alt-r = 'mode resize'
 
 # --- resize mode -----------------------------------------------------------------
 [mode.resize.binding]
