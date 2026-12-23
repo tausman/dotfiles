@@ -5,7 +5,7 @@
 # Mod1 (Option/Alt), NOT Mod4. A VNC viewer on macOS maps Cmd to Super, but macOS grabs
 # most Cmd combos (Cmd+Tab, Cmd+Q, Cmd+W) before they ever reach the viewer, so a Mod4
 # setup loses half its bindings. Option passes through cleanly.
-set $mod Mod1
+set $mod Control+Mod1
 
 # xterm works on both native displays and Xvnc without GPU/GLX support.
 set $term xterm -fa "DejaVu Sans Mono" -fs 11
