@@ -141,7 +141,13 @@ return {
         vim.keymap.set('n', '<leader>pg', function()
             builtin.git_files({ show_untracked = true })
         end)
-        vim.keymap.set('n', '<leader>ps', builtin.live_grep, {})
+        vim.keymap.set('n', '<leader>ps', function()
+            builtin.live_grep({
+                additional_args = function()
+                    return { "--hidden", "--glob", "!.git/*", "--glob", "!.jj/*" }
+                end,
+            })
+        end, {})
         vim.keymap.set('n', '<leader>pb', builtin.buffers, {})
         vim.keymap.set('n', '<leader>pm', builtin.marks, {})
         vim.keymap.set('n', '<leader>pr', builtin.lsp_references, {})
