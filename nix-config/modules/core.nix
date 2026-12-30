@@ -19,7 +19,7 @@
     datadog-pup # Datadog CLI (provides `pup`; pkgs.pup is an unrelated HTML parser).
     ripgrep
     fzf
-    visidata
+    # visidata # temporarily disabled: shapely -> geos 3.14.1 fails unit-geom-Envelope on Darwin Clang 23
     unzip
   ];
 
