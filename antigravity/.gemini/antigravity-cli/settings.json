@@ -1,5 +1,7 @@
 {
-  "agentMode": "auto",
+  "trustedWorkspaces": [
+    "/home/t"
+  ],
   "usageIndicators": [
     "context",
     "quota",
