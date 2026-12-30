@@ -10,6 +10,7 @@
     ../modules/neovim.nix
     ../modules/jj.nix
     ../modules/claude.nix
+    ../modules/antigravity.nix
     ../modules/codex.nix
     ../modules/pi.nix
     ../modules/dev.nix

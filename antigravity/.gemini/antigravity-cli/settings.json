@@ -1,0 +1,8 @@
+{
+  "agentMode": "auto",
+  "usageIndicators": [
+    "context",
+    "quota",
+    "reset"
+  ]
+}
