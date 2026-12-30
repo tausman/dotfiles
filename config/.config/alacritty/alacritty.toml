@@ -41,12 +41,13 @@ style = { blinking = "Always" }
 blink_interval = 300
 blink_timeout = 0
 
-# Make Ctrl+Shift+<key> reach tmux, for the `C-a C-S-<X>` pane-placement bindings in
-# tmux/.tmux.conf. Alacritty doesn't negotiate extended keys (Ghostty does), so without
-# this Ctrl+Shift+C collapses to a plain Ctrl+C and silently triggers the position-2
-# binding instead. These send the sequences tmux parses as C-S-C / C-S-R / C-S-T / C-S-D:
-# CSI-u form `ESC [ <codepoint> ; 6 u`, where 6 = ctrl+shift and the codepoint is the
-# SHIFTED (uppercase) letter -- that is the variant tmux matches to C-S-<UPPERCASE>.
+# Make modified keys reach tmux and TUIs (agy/claude) when using Alacritty.
+# Alacritty doesn't negotiate tmux's xterm modifyOtherKeys (`extkeys`), whereas Ghostty
+# does, so without these bindings Ctrl+Shift+<X> collapses to Ctrl+<x>, Shift+Enter
+# collapses to Enter, and Ctrl+; is dropped.
+# CSI-u form: `ESC [ <codepoint> ; <mod> u` (2 = Shift, 5 = Ctrl, 6 = Ctrl+Shift).
+# For Ctrl+Shift+<letter>, use the SHIFTED (uppercase) codepoint — that is the variant
+# tmux matches to C-S-<UPPERCASE> (pane-placement, tmux-workspaces, tmux-prs).
 [[keyboard.bindings]]
 key = "C"
 mods = "Control|Shift"
@@ -66,3 +67,23 @@ chars = "\u001b[84;6u" # 84 = "T"
 key = "D"
 mods = "Control|Shift"
 chars = "\u001b[68;6u" # 68 = "D"
+
+[[keyboard.bindings]]
+key = "W"
+mods = "Control|Shift"
+chars = "\u001b[87;6u" # 87 = "W"
+
+[[keyboard.bindings]]
+key = "P"
+mods = "Control|Shift"
+chars = "\u001b[80;6u" # 80 = "P"
+
+[[keyboard.bindings]]
+key = "Semicolon"
+mods = "Control"
+chars = "\u001b[59;5u" # 59 = ";"
+
+[[keyboard.bindings]]
+key = "Return"
+mods = "Shift"
+chars = "\u001b[13;2u" # 13 = Return
