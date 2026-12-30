@@ -1,6 +1,7 @@
 {
   "trustedWorkspaces": [
-    "/home/t"
+    "/home/t",
+    "/home/t/dotfiles"
   ],
   "usageIndicators": [
     "context",

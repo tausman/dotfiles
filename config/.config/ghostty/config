@@ -8,13 +8,10 @@ term = xterm-256color
 # --- Window ---
 # Borderless / no title bar, matching Alacritty's decorations = "None".
 window-decoration = false
-# Start full screen, closest match to Alacritty's startup_mode = "Maximized".
-fullscreen = true
-# `padded-notch` = non-native fullscreen (overlays the CURRENT Space, so Ctrl+Cmd+F never
-# banishes the window to its own workspace) but inset so the notch can't cover the top row.
-# Plain `true` is the same thing without the inset, which is what hid the first line.
-# Trade-off: non-native fullscreen disables Ghostty's own tabs (irrelevant here -- tmux
-# handles that), and the area beside the notch stays transparent rather than filled.
+# Let the WM (i3 on Linux, AeroSpace on macOS) size the window rather than forcing
+# fullscreen on startup (which covers the i3 status bar on Linux).
+# If toggled into fullscreen manually on macOS (Ctrl+Cmd+F), `padded-notch` uses
+# non-native fullscreen (stays on the current Space) inset below the notch.
 macos-non-native-fullscreen = padded-notch
 # Don't let macOS window-state restoration reopen the previous window geometry on top of
 # `maximize` — start fresh every launch.

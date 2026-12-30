@@ -2,11 +2,11 @@
 {
   # The same applications and config for native Linux and Ubuntu/VNC. The host
   # supplies the display session: NixOS's LightDM/i3 or the remote-desktop add-on.
-  imports = [ ./headless.nix ../modules/alacritty.nix ../modules/i3.nix ];
+  imports = [ ./headless.nix ../modules/alacritty.nix ../modules/ghostty.nix ../modules/i3.nix ];
 
   home.packages = with pkgs; [
     alacritty # the module above supplies settings/font, not the application
-    ghostty
+    ghostty # the module above supplies settings/themes, not the application
     xterm # default terminal in the shared i3 config
     dmenu
     i3status
